@@ -3,6 +3,10 @@ from PIL import Image, ImageDraw, ImageFont
 from functools import lru_cache
 import random, math, textwrap
 from world import festival
+from social import personality
+from native_engine import Canvas,light,status,festive_glow
+from festive import festive_date, points as bulb_points, TREE_BULBS, COLORS as BULB_COLORS
+from inspector import profile
 W,H=1440,900; MAP_W=1130; MAP_H=848; TOP=60; R=192
 COLORS=['#ec5570','#ffd35a','#36d3d7','#ad7df1','#f88fb9','#a8e663','#f4f3dc','#ff8b45']
 @lru_cache(maxsize=16)
@@ -33,7 +37,7 @@ def ground(d,r,snow):
     for _ in range(1200):
         x,y=r.randrange(R),r.randrange(R);rect(d,x,y,r.choice([1,1,2,3]),1,r.choice(['#69a352','#7dbb5c','#8dc664','#4e914b'] if not snow else ['#c2dbe2','#f5ffff','#dbeef3']))
 
-def structure(d,x,y,w,h,kind,r,night,snow):
+def structure(d,x,y,w,h,kind,r,night,snow,festive=False):
     """Small 3/4-perspective sprite; each facade has its own architectural detail."""
     roof,wall,side=r.choice([('#d76a51','#ffd3a0','#be896e'),('#3c86bb','#b6dce3','#678fa7'),('#a06dbb','#f2d5c4','#a48aa7'),('#369587','#e3e9b5','#83a997'),('#d99e45','#f6dfa0','#b28c57')])
     depth=max(5,min(13,w//4)); base=y+h
@@ -46,13 +50,18 @@ def structure(d,x,y,w,h,kind,r,night,snow):
         rect(d,x+w-9,y+3,9,5,'#b3d6d7','#4c657c')
         if kind=='tower':
             rect(d,x+w//2,y-5,3,9,'#dbe4e5');rect(d,x+w//2-3,y-5,9,2,'#ff7398')
-        if snow:d.line((x+depth,y,x+w+depth,y),fill='#ffffff',width=3)
+        if snow:
+            d.polygon([(x+depth,y+1),(x+w+depth-1,y+1),(x+w-3,y+depth-2),(x+3,y+depth-2)],fill='#e4f1f6',outline='#f7ffff')
+            d.line((x+depth,y,x+w+depth,y),fill='#ffffff',width=2)
     else:
         d.polygon([(x-3,y+depth+1),(x+w//2,y-6),(x+w+3,y+depth+1)],fill=roof,outline='#494456')
         d.polygon([(x+w//2,y-6),(x+w//2+depth,y-6-depth),(x+w+depth+3,y+1),(x+w+3,y+depth+1)],fill=shade(roof,.75),outline='#494456')
         for j in range(3,depth+6,3):
             half=int(w/2*(j+1)/(depth+6));d.line((x+w//2-half,y-6+j,x+w//2+half,y-6+j),fill=shade(roof,.80))
-        if snow:d.line((x-2,y+depth,x+w//2,y-6,x+w+3,y+depth),fill='#fff',width=3)
+        if snow:
+            d.polygon([(x+1,y+depth-1),(x+w//2,y-5),(x+w-1,y+depth-1),(x+w-6,y+depth-3),(x+w//2,y-1),(x+6,y+depth-3)],fill='#eaf6fa')
+            d.polygon([(x+w//2+depth,y-5-depth),(x+w//2,y-5),(x+w+2,y+depth),(x+w+depth+2,y+1)],fill='#c4dbe4',outline='#eaf6fa')
+            d.line((x-2,y+depth,x+w//2,y-6,x+w+3,y+depth),fill='#fff',width=2)
     winstep=9 if w<45 else 11
     for yy in range(y+depth+4,base-8,10):
         for xx in range(x+4,x+w-4,winstep):
@@ -68,21 +77,32 @@ def structure(d,x,y,w,h,kind,r,night,snow):
         rect(d,x+3,y+depth+5,w-6,6,r.choice(['#b85df3','#19d0dc','#f74c94']));rect(d,x+6,y+depth+7,w-12,1,'#f7f7e6')
     if kind=='church':
         cx=x+w//2;rect(d,cx-7,y-22,14,24,wall,'#5d5764');d.polygon([(cx-10,y-22),(cx,y-40),(cx+10,y-22)],fill=roof,outline='#494456');d.line((cx,y-46,cx,y-37),fill='#ffe297',width=2);d.line((cx-4,y-43,cx+4,y-43),fill='#ffe297');rect(d,cx-2,y-18,5,7,'#5888a5')
-    if snow:
-        for xx in range(x+3,x+w-2,5):rect(d,xx,y+depth,2,2,r.choice(COLORS))
+    if festive:
+        for j,xx in enumerate(range(x+2,x+w-1,4)):
+            c=BULB_COLORS[j%len(BULB_COLORS)];rect(d,xx,y+depth,2,3,c)
+            if night:rect(d,xx,y+depth+1,1,1,'#fff6d0')
+        cx=x+w//2;d.ellipse((cx-3,base-15,cx+3,base-9),outline='#2b8250',width=2);rect(d,cx-1,base-10,3,2,'#e94d56')
+        if kind=='house':
+            rect(d,x+2,base-5,5,5,'#e44f69');rect(d,x+4,base-5,1,5,'#ffe46b');rect(d,x+2,base-3,5,1,'#ffe46b')
 
 def flowerbed(d,r,x,y,w,h,snow):
     rect(d,x,y,w,h,'#436e4d' if not snow else '#a8c8cf','#d5c7a5')
     for _ in range(w*h//13):rect(d,r.randrange(x+1,x+w-1),r.randrange(y+1,y+h-1),2,2,r.choice(['#ffcb64','#ed83a8','#f5e1d0','#83ce67']))
 
 def christmas_tree(d,x,y,r):
+    rect(d,x-2,y-3,5,9,'#885c40')
     for j in range(3):
-        yy=y-31+j*9;ww=6+j*6;d.polygon([(x,yy),(x-ww,yy+15),(x+ww,yy+15)],fill='#24704e',outline='#d1f2e1')
-    for _ in range(16):rect(d,x+r.randint(-9,9),y+r.randint(-15,-2),2,2,r.choice(COLORS))
-    rect(d,x-2,y-33,5,4,'#ffdc63')
+        yy=y-30+j*9;ww=6+j*5
+        d.polygon([(x,yy),(x-ww,yy+15),(x+ww,yy+15)],fill=('#287550','#246448','#175440')[j],outline='#153b3a')
+        d.line((x,yy+2,x-ww+2,yy+13),fill='#79b77c',width=2)
+        d.line((x-ww+3,yy+12,x,yy+15,x+ww-3,yy+12),fill='#e5bd66',width=1)
+    for i,(dx,dy) in enumerate(TREE_BULBS):rect(d,x+dx,y+dy,2,2,BULB_COLORS[i%len(BULB_COLORS)])
+    d.polygon([(x,y-38),(x+2,y-34),(x+6,y-34),(x+3,y-31),(x+4,y-27),(x,y-30),(x-4,y-27),(x-3,y-31),(x-6,y-34),(x-2,y-34)],fill='#ffdc63',outline='#fff0ad')
+    for dx,col in [(-9,'#e05870'),(5,'#67becd')]:
+        rect(d,x+dx,y+3,6,5,col);rect(d,x+dx+2,y+3,1,5,'#ffe59c')
 
 @lru_cache(maxsize=384)
-def tile(kind,seed,night,snow,stage=0):
+def tile(kind,seed,night,snow,stage=0,festive=False):
     r=random.Random(seed);im=Image.new('RGB',(R,R),'#79b65d' if not snow else '#dbeaf0');d=ImageDraw.Draw(im);ground(d,r,snow)
     # 96 logical units, 192 artist pixels. Street centers remain at logical 85.
     rect(d,0,146,192,46,'#cebfaa' if not snow else '#e1e9ea');rect(d,146,0,46,192,'#cebfaa' if not snow else '#e1e9ea')
@@ -103,7 +123,10 @@ def tile(kind,seed,night,snow,stage=0):
         for xx in range(10,139,12):rect(d,xx,134,7,4,'#f8d368')
     elif kind=='park':
         rect(d,12,12,124,124,'#6bb75c' if not snow else '#c8dce5','#458952');rect(d,64,13,13,124,'#e7cdb1');rect(d,13,64,124,13,'#e7cdb1')
-        if seed%3==0:
+        if festive:
+            d.ellipse((33,32,112,112),fill="#d9c2a1",outline="#b2936c",width=2);d.ellipse((40,39,105,105),outline="#eedec0",width=2)
+            for px,py in [(43,48),(94,48),(44,96),(94,96)]:rect(d,px,py,6,5,"#b14c59");rect(d,px+2,py,1,5,"#ffe69a")
+        elif seed%3==0:
             d.ellipse((35,31,111,109),fill='#deca9f',outline='#538c78',width=2);d.ellipse((40,36,106,104),fill='#168fae',outline='#79e1dc',width=2);d.ellipse((48,44,99,96),fill='#2cbbc8');rect(d,71,53,3,24,'#f4fcdd');d.ellipse((60,73,84,80),outline='#d1fbef')
         elif seed%3==1:
             rect(d,40,38,65,65,'#d9bd91','#b49f83')
@@ -116,25 +139,28 @@ def tile(kind,seed,night,snow,stage=0):
             rect(d,45,92,56,5,'#a68e7c')
         for x,y in [(19,38),(118,40),(19,132),(118,132)]:tree(d,x,y,r,snow,pink=not snow and r.random()<.65)
         for x in (40,90):flowerbed(d,r,x,115,15,13,snow)
-        if snow:christmas_tree(d,72,59,r)
+        if festive:christmas_tree(d,72,90,r)
     elif kind=='house':
         # Multiple independent facades, gardens, paths and cherry trees.
         rect(d,67,8,9,132,'#d3c4a8');rect(d,8,70,132,9,'#d3c4a8')
         for x,y in [(13,21),(82,21),(13,91),(82,91)]:
-            rect(d,x-3,y+28,56,15,'#8bad63' if not snow else '#c2d9e0','#b2b58a');structure(d,x,y,39,39,'house',r,night,snow)
-            flowerbed(d,r,x+1,y+41,22,7,snow);tree(d,x+44,y+44,r,snow,pink=r.random()<.33)
+            rect(d,x-3,y+28,56,15,'#8bad63' if not snow else '#c2d9e0','#b2b58a');structure(d,x,y,39,39,'house',r,night,snow,festive)
+            flowerbed(d,r,x+1,y+41,22,7,snow);
+            for fx in range(x-2,x+35,5):rect(d,fx,y+37,2,4,'#f7e9c6')
+            tree(d,x+44,y+44,r,snow,pink=r.random()<.33)
+            if festive:christmas_tree(d,x+33,y+38,r)
     elif kind=='church':
-        rect(d,27,29,94,103,'#c9bea8','#ad9983');structure(d,44,56,57,62,'church',r,night,snow)
+        rect(d,27,29,94,103,'#c9bea8','#ad9983');structure(d,44,56,57,62,'church',r,night,snow,festive)
         for x,y in [(17,52),(128,52),(18,133),(128,133)]:tree(d,x,y,r,snow,pink=True)
-        if snow:christmas_tree(d,72,134,r)
+        if festive:christmas_tree(d,72,134,r)
     else:
         rect(d,10,10,130,130,'#bcb8aa' if not snow else '#d2e1e6','#738c91')
         rect(d,10,79,130,7,'#e6d0ad')
         if kind=='tower':
-            structure(d,15,17,43,111,'tower',r,night,snow);structure(d,77,30,43,97,'tower',r,night,snow)
+            structure(d,15,17,43,111,'tower',r,night,snow,festive);structure(d,77,30,43,97,'tower',r,night,snow,festive)
             flowerbed(d,r,12,131,118,8,snow)
         else:
-            for x,y in [(14,15),(82,15),(14,89),(82,89)]:structure(d,x,y,43,48 if kind=='office' else 40,kind,r,night,snow)
+            for x,y in [(14,15),(82,15),(14,89),(82,89)]:structure(d,x,y,43,48 if kind=='office' else 40,kind,r,night,snow,festive)
             tree(d,72,140,r,snow,pink=True)
     # Street furniture, crossings and lit lamps.
     for x,y in [(10,148),(143,50),(143,143)]:
@@ -152,7 +178,7 @@ def terrain(gx,gy,night,snow):
     if night:im=Image.blend(im,Image.new('RGB',im.size,'#162246'),.36)
     return im
 @lru_cache(maxsize=512)
-def scaled_tile(kind,seed,night,snow,stage,size):return tile(kind,seed,night,snow,stage).resize((size,size),Image.Resampling.NEAREST)
+def scaled_tile(kind,seed,night,snow,stage,size,festive=False):return tile(kind,seed,night,snow,stage,festive).resize((size,size),Image.Resampling.NEAREST)
 @lru_cache(maxsize=384)
 def scaled_terrain(x,y,night,snow,size):return terrain(x,y,night,snow).resize((size,size),Image.Resampling.NEAREST)
 def fit_camera(world):
@@ -170,20 +196,29 @@ def badge(d,x,y,s):
     width=int(d.textlength(s,font=font(14)))+18
     d.rounded_rectangle((x-width//2,y,x+width//2,y+23),radius=5,fill='#173645',outline='#c4d3ae');text(d,x-width//2+9,y+3,s,'#fff4d6',14)
 
-def frame(world,t,camera=None,anim=0,selected=None,traffic=None):
-    snow=festival(t)=='Christmas Day';night=t.hour>=19 or t.hour<6;camera=camera or fit_camera(world);cx,cy,size=camera;z=size/96
+def frame(world,t,camera=None,anim=0,selected=None,traffic=None,steady_lights=False):
+    snow=festival(t)=='Christmas Day';festive=festive_date(t);night=t.hour>=19 or t.hour<6;camera=camera or fit_camera(world);cx,cy,size=camera;z=size/96
     im=Image.new('RGB',(W,H),'#102339');d=ImageDraw.Draw(im)
     left,top=world_point(0,TOP,camera);right,bottom=world_point(MAP_W,MAP_H,camera);x0=math.floor(left/96);x1=math.floor(right/96);y0=math.floor(top/96);y1=math.floor(bottom/96);grid=world.grid()
     d.rectangle((0,TOP,MAP_W,MAP_H),fill='#086c98' if not night else '#133d72');shore,_=screen_point(384,0,camera)
     if shore>0:d.rectangle((0,TOP,min(MAP_W,shore+max(3,round(15*z))),MAP_H),fill='#d9c790' if not snow else '#c4dce5')
     if size<12 and shore>0:d.rectangle((0,TOP,min(shore-1,MAP_W),MAP_H),fill='#6d9b63')
     coords=((gx,gy) for gy in range(y0,y1+1) for gx in range(x0,min(3,x1)+1)) if size>=12 else ((gx,gy) for gx,gy in grid if x0<=gx<=x1 and y0<=gy<=y1)
+    canvas=Canvas(im) if size>=12 else None
+    lights=[];festive_points=[]
     for gx,gy in coords:
         xx,yy=screen_point(gx*96,gy*96,camera);idx=grid.get((gx,gy))
-        if idx is None:im.paste(scaled_terrain(gx,gy,night,snow,size),(xx,yy));continue
+        if idx is None:canvas.paste(scaled_terrain(gx,gy,night,snow,size),(xx,yy));continue
         b=world.blocks[idx];kind='construction' if 'ready' in b else b['kind'];stage=max(0,min(2,int((60-(b.get('ready',world.last)-world.last))/20))) if kind=='construction' else 0
-        if size>=12:im.paste(scaled_tile(kind,b['seed'],night,snow,stage,size),(xx,yy))
+        if size>=12:
+            canvas.paste(scaled_tile(kind,b['seed'],night,snow,stage,size,festive),(xx,yy))
+            if festive:
+                festive_points.extend(bulb_points(kind,b["seed"],xx,yy,size,anim,night,steady_lights))
+            if night and kind!='construction':
+                for lx,ly in ((10,148),(143,50),(143,143)):
+                    lights.append((xx+round(lx*size/R),yy+round(ly*size/R),max(3,round(size*.13))))
         else:rect(d,xx,yy,size,size,{'house':'#ec9b81','office':'#66b3c9','tower':'#9a8cdb','shop':'#e4bc62','park':'#69b96b','church':'#e8d5a6','construction':'#ffca65'}[kind])
+    if canvas:im=canvas.finish()
     d=ImageDraw.Draw(im)
     # Bright shallows, surf and moving wave highlights.
     if shore<MAP_W:
@@ -222,13 +257,19 @@ def frame(world,t,camera=None,anim=0,selected=None,traffic=None):
                 h=max(4,round(8*z));w=max(2,round(4*z));rect(d,x-w//2,y-h,w,h,'#2e3851');rect(d,x-w//2,y-h+2,w,max(1,h-3),COLORS[p.color]);rect(d,x-w//2+1,y-h-1,max(1,w-1),2,'#ffd0a0')
             else:d.point((x,y),fill=COLORS[p.color])
             if p.id==selected:selected_pos=(x,y)
+    im=light(im,t,TOP,MAP_W,MAP_H,lights)
+    if festive_points:im=festive_glow(im,TOP,MAP_W,MAP_H,festive_points)
+    d=ImageDraw.Draw(im)
     if snow:
         for i in range(380):
             r=random.Random(1234+i);x=int((r.randrange(MAP_W)+anim*(3+i%3))%MAP_W);y=TOP+int((r.randrange(MAP_H-TOP)+anim*(8+i%8))%(MAP_H-TOP));rect(d,x,y,1+i%2,1+i%2,'#ffffff')
+    if selected is not None and selected_pos is None and 0<=selected<len(world.people):
+        p=world.people[selected];wx,wy=world.door(p.home);x,y=screen_point(wx,wy,camera)
+        if world.location(p,t)[2] in ("Sleeping","At home") and 0<=x<MAP_W and TOP<=y<MAP_H:selected_pos=(x,y)
     if selected_pos:
         x,y=selected_pos;d.ellipse((x-7,y-12,x+7,y+4),outline='#ffdf83',width=2)
     if 40<=size<=115:
-        for gx,gy,name in [(-6,0,'TECHSPIRE'),(-6,4,'WESTGATE'),(0,0,'MAPLEWOOD'),(0,4,'BLOOMRIDGE')]:
+        for gx,gy,name in [(-6,0,'PINE RIDGE'),(-6,4,'OLD HARBOUR'),(0,0,'EVERGREEN'),(0,4,'ROSEWOOD')]:
             x,y=screen_point(gx*96+45,gy*96+8,camera)
             if 90<x<MAP_W-90 and TOP+12<y<MAP_H-30:badge(d,x,y,name)
     # Genuine minimap of the current blocks, not a baked concept image.
@@ -236,22 +277,36 @@ def frame(world,t,camera=None,anim=0,selected=None,traffic=None):
         panel(d,12,MAP_H-123,176,111,'CITY MAP');xs=[b['x'] for b in world.blocks];ys=[b['y'] for b in world.blocks];xlo,ylo=min(xs),min(ys);ms=min(150/(max(xs)-xlo+1),65/(max(ys)-ylo+1));
         for block in world.blocks:
             x=24+int((block['x']-xlo)*ms);y=MAP_H-84+int((block['y']-ylo)*ms);rect(d,x,y,max(1,int(ms)-1),max(1,int(ms)-1),'#edb95b' if 'ready' in block else '#7bd998' if block['kind']=='park' else '#568fb4' if block['kind'] in ('office','tower') else '#d9859e')
-    rect(d,0,0,W,TOP,'#10263d');rect(d,0,TOP-3,W,3,'#64c9ce');text(d,18,7,'WOLF AI LIVING WORLD  /  WILLOW BAY','#ffe3a0',26);text(d,20,37,'NEON HORIZONS  |  REAL-TIME CIVILISATION','#97dbe0',14)
+    rect(d,0,0,W,TOP,'#10263d');rect(d,0,TOP-3,W,3,'#64c9ce');text(d,18,7,'WOLF CITY AI LIVING WORLD  /  EVERGREEN HARBOUR','#ffe3a0',26);text(d,20,37,'CHRISTMAS MAGIC  |  REAL-TIME CIVILISATION','#97dbe0',14)
     text(d,820,13,t.strftime('%a %d %b %Y   %H:%M:%S'),'#e1f4eb',20);text(d,820,37,festival(t) or ('NIGHT CITY' if night else 'DAY CITY'),'#ffd788',14)
     rect(d,MAP_W,TOP,W-MAP_W,MAP_H-TOP,'#0d1e30');x=MAP_W+12
-    panel(d,x,TOP+12,286,207,'WILLOW BAY  /  LIVE')
+    panel(d,x,TOP+12,286,207,'EVERGREEN HARBOUR  /  LIVE')
     lines=[f'Population     {len(world.people):,}',f'Outside {visible}   |   Walking {walking}',f'Completed blocks   {sum("ready" not in b for b in world.blocks)}',f'Active construction   {sum("ready" in b for b in world.blocks)}',f'Road vehicles   {len(traffic.cars)}',f'Completed trips   {sum(c.trips for c in traffic.cars)}',f'Next project   {max(0,int(world.next_growth-world.last))//60}m {max(0,int(world.next_growth-world.last))%60:02}s']
     for i,s in enumerate(lines):text(d,x+11,TOP+49+i*22,s,'#a8f0c6' if i==0 else '#d5e9ee',15)
-    panel(d,x,TOP+231,286,158,'CITIZEN ACTIVITIES')
-    for i,(name,n) in enumerate(sorted(activities.items(),key=lambda p:(-p[1],p[0]))[:5]):text(d,x+12,TOP+269+i*21,f'{name}  |  {n}',COLORS[i],15)
-    panel(d,x,TOP+401,286,190,'CITY JOURNAL');yy=TOP+438
-    for event in reversed(world.events[-3:]):
-        for line in textwrap.wrap(event,32)[:2]:text(d,x+12,yy,line,size=14);yy+=18
-        yy+=6
-    panel(d,x,TOP+603,286,103,'CITIZEN INSPECTOR')
+    panel(d,x,TOP+231,286,143,'CITIZEN ACTIVITIES')
+    sleeping=activities.get('Sleeping',0);text(d,x+12,TOP+267,f'Sleeping  |  {sleeping} of {len(world.people)}','#b7b9ff',15)
+    for i,(name,n) in enumerate([(k,v) for k,v in sorted(activities.items(),key=lambda p:(-p[1],p[0])) if k!='Sleeping'][:4]):text(d,x+12,TOP+287+i*20,f'{name}  |  {n}',COLORS[i],14)
+    panel(d,x,TOP+384,286,150,'CITY JOURNAL');yy=TOP+419
+    for event in reversed(world.events[-2:]):
+        for line in textwrap.wrap(event,32)[:2]:text(d,x+12,yy,line,size=14);yy+=17
+        yy+=4
+    life=getattr(world,'life_events',[])
+    if life:
+        text(d,x+12,TOP+504,'Life: '+textwrap.shorten(life[-1],width=34,placeholder='...'),'#ffcf9c',13)
+    panel(d,x,TOP+544,286,192,'CITIZEN INSPECTOR')
     if selected is not None and 0<=selected<len(world.people):
-        p=world.people[selected];_,_,activity,_=world.location(p,t);text(d,x+11,TOP+640,p.name+' / '+activity,size=15);text(d,x+11,TOP+664,f'Birthday {p.birthday}  |  ${p.money}',size=15)
-    else:text(d,x+11,TOP+640,'Click a visible citizen.',size=15)
-    text(d,x+10,TOP+720,'MERRY CHRISTMAS!' if snow else 'THE CITY KEEPS GROWING','#ffd578',17);text(d,x+10,TOP+744,'Offline | automatic holiday events',size=14)
-    rect(d,0,MAP_H,W,H-MAP_H,'#10263d');rect(d,0,MAP_H,W,2,'#4f8ca6');text(d,14,MAP_H+7,'WASD / arrows  Pan     Wheel / +/-  Zoom     Home  Whole city     Click  Inspect     F5  Save     Esc  Exit',size=16);text(d,14,MAP_H+29,f'Zoom {size/96:.0%}   |   Rule-based citizens   |   Destination traffic   |   New construction every 5 real minutes   |   Christmas snow automatic','#9bd4db',14)
+        p=world.people[selected];info=profile(world,p,t)
+        text(d,x+11,TOP+578,p.name+'  /  Age '+str(p.age),'#ffe0a0',16)
+        text(d,x+11,TOP+601,info['activity']+'  |  Wake '+info['wake'],'#b7b9ff' if info['activity']=='Sleeping' else '#9ce4b7',15)
+        text(d,x+11,TOP+623,info['job']+'  |  Friends '+str(info['friends']),size=14)
+        text(d,x+11,TOP+645,info['traits'],size=14)
+        text(d,x+11,TOP+667,info['relationship'],size=14)
+        text(d,x+11,TOP+689,f'Birthday {p.birthday}  |  ${p.money}',size=14)
+        text(d,x+11,TOP+712,'N/P: next / previous resident','#92bdcc',13)
+    else:
+        text(d,x+11,TOP+584,'Click a citizen or residential block.',size=14)
+        text(d,x+11,TOP+608,'N/P browses all residents,',size=14)
+        text(d,x+11,TOP+630,'including those asleep indoors.',size=14)
+    text(d,x+10,TOP+748,'MERRY CHRISTMAS!' if snow else 'FESTIVE LIGHTS: '+('STEADY' if steady_lights else 'TWINKLING') if festive else 'THE CITY KEEPS GROWING','#ffd578',15)
+    rect(d,0,MAP_H,W,H-MAP_H,'#10263d');rect(d,0,MAP_H,W,2,'#4f8ca6');text(d,14,MAP_H+7,'WASD / arrows  Pan     Wheel / +/-  Zoom     Home  Whole city     Click  Inspect     N/P  Citizens     L  Steady lights     F5  Save     Esc  Exit',size=16);text(d,14,MAP_H+29,f'Zoom {size/96:.0%}   |   {status()}  |  Personality AI  |  Christmas snow automatic','#9bd4db',14)
     return im
