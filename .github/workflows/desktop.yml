@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     tags:
-      - 'v0.6.3'
+      - 'v0.6.4'
 permissions:
   contents: read
 jobs:
@@ -63,7 +63,7 @@ jobs:
           path: desktop-build/release/*
           if-no-files-found: error
   draft-release:
-    if: github.ref == 'refs/tags/v0.6.3'
+    if: github.ref == 'refs/tags/v0.6.4'
     needs: build
     runs-on: ubuntu-22.04
     permissions:
@@ -81,6 +81,6 @@ jobs:
           cd release
           sha256sum Wolf-City-AI-Windows-x64.exe Wolf-City-AI-Linux-x86_64.AppImage > SHA256SUMS.txt
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
-            --title 'Wolf City AI v0.6.3 — Neural Horizons' \
+            --title 'Wolf City AI v0.6.4 — Neural Horizons' \
             --notes 'Standalone desktop builds for Windows x64 and Linux x86_64. No Python installation required. Windows uses the Pillow fallback and is unsigned. Linux bundles native graphics and lighting, and may require FUSE. Download the asset for your platform, not the source archive. See README-desktop.md for launch instructions.' \
             Wolf-City-AI-Windows-x64.exe Wolf-City-AI-Linux-x86_64.AppImage SHA256SUMS.txt

@@ -1,3 +1,4 @@
+from contextlib import closing
 import unittest, tempfile, sqlite3
 from pathlib import Path
 from types import SimpleNamespace
@@ -24,9 +25,9 @@ class Tests(unittest.TestCase):
     def test_save(self):
         with tempfile.TemporaryDirectory() as tmp:
             a,b=Path(tmp)/'a.db',Path(tmp)/'b.db'
-            with sqlite3.connect(a) as db:db.execute('create table test(x)');db.execute('insert into test values (1)')
+            with closing(sqlite3.connect(a)) as db, db:db.execute('create table test(x)');db.execute('insert into test values (1)')
             self.assertTrue(seed_save(a,b));self.assertFalse(seed_save(a,b))
-            with sqlite3.connect(b) as db:self.assertEqual(db.execute('select x from test').fetchone(),(1,))
+            with closing(sqlite3.connect(b)) as db, db:self.assertEqual(db.execute('select x from test').fetchone(),(1,))
     def test_panel(self):
         w=Fake();begin_build(w,100)
         def txt(d,x,y,s,c,size):d.text((x,y),s,fill=c,font=ImageFont.load_default(size=size))

@@ -1,4 +1,4 @@
-# Wolf City AI v0.6.3 — Neural Horizons
+# Wolf City AI v0.6.4 — Neural Horizons
 
 Desktop distribution for 64-bit Windows and Linux. Download the matching asset from the GitHub Releases page, not the automatically generated source ZIP. The build workflow runs on each platform separately and creates a **draft** release only after both build jobs succeed. A maintainer must review and publish it.
 
@@ -21,4 +21,4 @@ The app uses the existing Evergreen Harbour save path (`${XDG_DATA_HOME:-$HOME/.
 
 ## Maintainer
 
-Push the packaging files to the existing repository, then push the `v0.6.3` tag. Alternatively run **Wolf City desktop builds** manually under Actions to generate test artifacts without a release. The workflow tests the source and validates a rendered preview from each packaged build. It does not exercise the full interactive GUI. Test the actual downloads on target computers before publishing the draft. If a draft already exists, the release creation step refuses to replace it; review its assets manually. GitHub Actions must be enabled and the workflow token allowed to create releases. No personal save files or local build outputs should be committed.
+Push the packaging files to the existing repository, then push the `v0.6.4` tag. Alternatively run **Wolf City desktop builds** manually under Actions to generate test artifacts without a release. The workflow tests the source and validates a rendered preview from each packaged build. It does not exercise the full interactive GUI. Test the actual downloads on target computers before publishing the draft. If a draft already exists, the release creation step refuses to replace it; review its assets manually. GitHub Actions must be enabled and the workflow token allowed to create releases. No personal save files or local build outputs should be committed.
