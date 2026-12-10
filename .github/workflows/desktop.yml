@@ -1,0 +1,86 @@
+name: Wolf City desktop builds
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v0.6.3'
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            platform: Windows
+          - os: ubuntu-22.04
+            platform: Linux
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      WOLF_CITY_TZ: Australia/Sydney
+      PYGAME_HIDE_SUPPORT_PROMPT: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt 'pyinstaller>=6.11,<7'
+      - name: Compile native libraries (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          bash build-native.sh
+          test -f native/libwolf_graphics.so
+          test -f native/libwolf_lighting.so
+      - name: Source tests
+        run: python -m unittest -v test_world test_hybrid test_horizons test_christmas
+      - name: Build standalone desktop app
+        run: python desktop/build.py
+      - name: Windows packaged smoke test
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:WOLF_CITY_TZ = 'America/New_York'
+          $p = Start-Process -FilePath (Resolve-Path 'desktop-build/dist/Wolf-City-AI.exe').Path -ArgumentList '--preview','desktop-smoke.png','--date','2026-12-10T06:09:00' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Packaged app failed: $($p.ExitCode)" }
+          python -c "from PIL import Image; im=Image.open('desktop-smoke.png'); assert im.size==(1920,900); im.verify()"
+          if ($LASTEXITCODE -ne 0) { throw 'Invalid preview' }
+          New-Item -ItemType Directory -Force desktop-build/release | Out-Null
+          Copy-Item desktop-build/dist/Wolf-City-AI.exe desktop-build/release/Wolf-City-AI-Windows-x64.exe
+      - name: Build Linux AppImage
+        if: runner.os == 'Linux'
+        run: bash desktop/make-appimage.sh
+      - name: Linux packaged smoke test
+        if: runner.os == 'Linux'
+        run: |
+          WOLF_CITY_TZ=America/New_York APPIMAGE_EXTRACT_AND_RUN=1 ./desktop-build/release/Wolf-City-AI-Linux-x86_64.AppImage --preview desktop-smoke.png --date 2026-12-10T06:09:00
+          python -c "from PIL import Image; im=Image.open('desktop-smoke.png'); assert im.size==(1920,900); im.verify()"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Wolf-City-AI-${{ matrix.platform }}
+          path: desktop-build/release/*
+          if-no-files-found: error
+  draft-release:
+    if: github.ref == 'refs/tags/v0.6.3'
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Wolf-City-AI-*
+          merge-multiple: true
+          path: release
+      - name: Prepare draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd release
+          sha256sum Wolf-City-AI-Windows-x64.exe Wolf-City-AI-Linux-x86_64.AppImage > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+            --title 'Wolf City AI v0.6.3 — Neural Horizons' \
+            --notes 'Standalone desktop builds for Windows x64 and Linux x86_64. No Python installation required. Windows uses the Pillow fallback and is unsigned. Linux bundles native graphics and lighting, and may require FUSE. Download the asset for your platform, not the source archive. See README-desktop.md for launch instructions.' \
+            Wolf-City-AI-Windows-x64.exe Wolf-City-AI-Linux-x86_64.AppImage SHA256SUMS.txt

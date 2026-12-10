@@ -50,7 +50,7 @@ def extended_frame(base, world, t, pixel):
     night=t.hour<6 or t.hour>=19
     d.rectangle((w,0,w+3,h),fill='#62cbd1')
     tx(15,'WOLF CITY  /  NEURAL HORIZONS','#ffdfa0',22)
-    tx(45,'v0.6.2  |  GLOBAL TIME ENGINE','#91b8c9',14)
+    tx(45,'v0.6.3  |  GLOBAL TIME ENGINE','#91b8c9',14)
     im.paste(scenic(night),(x,77));d=ImageDraw.Draw(im)
     tx(336,'COASTAL VISION  /  CONCEPT ART','#a2b9c9',13)
     panel(366,174,'CIVILIZATION INTELLIGENCE')
