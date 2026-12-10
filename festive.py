@@ -21,13 +21,67 @@ def anchors(kind):
         for x,y in ((14,15),(82,15),(14,89),(82,89)):roof(x,y,43)
     return tuple(out)
 def points(kind,seed,xx,yy,size,anim,night,steady=False):
-    if size<24:return []
-    z=size/192;out=[]
+    if size < 24:
+        return []
+
+    z = size / 192
+    out = []
+
     for i,(x,y,c,star) in enumerate(anchors(kind)):
-        pulse=.78 if steady else .65+.35*math.sin(anim*1.7+(seed%97)*.17+i*1.8)
-        strength=round((32+80*pulse if night else 16+40*pulse)/8)*8
-        out.append((xx+round(x*z),yy+round(y*z),max(2,min(12,round(z*(9 if star else 4)))),*COLORS[c],strength))
+
+        if size < 48 and not star and i % 3:
+            continue
+
+        phase = anim * 2.4 + seed * 0.17 + i * 1.8
+
+        pulse = 0.78 if steady else (
+            0.5 + 0.5 * math.sin(phase)
+        )
+
+        flash = pulse ** 5
+
+        px = xx + round(x*z)
+        py = yy + round(y*z)
+
+        radius = max(2, min(12, round(
+            z * (18 if star else 7)
+        )))
+
+        strength = int(
+            65 + 150*pulse if night
+            else 20 + 65*pulse
+        )
+
+        out.append((
+            px,py,radius,
+            *COLORS[c],strength
+        ))
+
+        if star or (size >= 48 and i % 11 == 0):
+
+            reach = max(3, min(14, round(
+                z * (22 if star else 10)
+            )))
+
+            power = int(
+                30 + 220*flash if night
+                else 10 + 65*flash
+            )
+
+            for dx,dy in (
+                (0,0),
+                (-reach,0),
+                (reach,0),
+                (0,-reach),
+                (0,reach)
+            ):
+                out.append((
+                    px+dx,py+dy,2,
+                    255,245,190,power
+                ))
+
     return out
+
 @lru_cache(maxsize=512)
 def patch(r,red,green,blue,s):
     im=Image.new('RGB',(2*r+1,2*r+1));im.putdata([tuple(c*s*max(0,r*r-x*x-y*y)//(255*r*r) for c in (red,green,blue)) for y in range(-r,r+1) for x in range(-r,r+1)]);return im
