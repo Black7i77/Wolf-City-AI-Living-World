@@ -8,7 +8,20 @@ from contextlib import closing
 import json, random, sqlite3, math
 from social import personality, tick as social_tick, christmas_gifts
 
-TZ=ZoneInfo('Australia/Sydney')
+# Wolf City Global Time Engine v0.6.2
+import os
+from tzlocal import get_localzone
+
+def detect_timezone():
+    override = os.environ.get("WOLF_CITY_TZ", "").strip()
+
+    if override and override.lower() != "auto":
+        return ZoneInfo(override)
+
+    return get_localzone()
+
+TZ = detect_timezone()
+
 GROWTH_SECONDS=300
 BUILD_SECONDS=60
 MAX_CATCHUP=86400
