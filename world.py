@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 from pathlib import Path
 from collections import deque, Counter
 from contextlib import closing
+import tempfile
 import json, random, sqlite3, math
 from social import personality, tick as social_tick, christmas_gifts
 
@@ -23,6 +24,8 @@ def detect_timezone():
 TZ = detect_timezone()
 
 GROWTH_SECONDS=300
+MAX_BLOCKS=1200
+MAX_PEOPLE=4000
 BUILD_SECONDS=60
 MAX_CATCHUP=86400
 NAMES='Alex Maya Noah Ava Leo Sofia Finn Ruby Kai Mila Sam Ivy Luca Jade Max Zoe Eli Nina Ben Ella Amir Lily Hugo Rose'.split()
@@ -80,6 +83,7 @@ class World:
             self.people.append(Citizen(i,NAMES[i%len(NAMES)]+(' '+str(i//len(NAMES)+1) if i>=len(NAMES) else ''),home,jobs[i%len(jobs)],f'{r.randint(1,12):02}-{r.randint(1,28):02}',r.random()<.35,r.randrange(6),r.randint(35,85),age=r.randint(18,72)))
         self._plans.clear()
     def begin_build(self,at):
+        if len(self.blocks)>=MAX_BLOCKS:return
         grid=self.grid(); candidates={(x+dx,y+dy) for x,y in grid for dx,dy in ((1,0),(-1,0),(0,1),(0,-1)) if x+dx<=3 and (x+dx,y+dy) not in grid}
         # Grow inland in all directions; avoid an infinitely narrow strip.
         x,y=min(candidates,key=lambda p:(max(abs(p[0]+1),abs(p[1]-2)),abs(p[0]+1)+abs(p[1]-2),p[1],p[0]))
@@ -92,7 +96,7 @@ class World:
         self.add_block(x,y,kind,ready=at+BUILD_SECONDS)
     def complete(self,b):
         b.pop('ready');self.steps+=1;self._cache_reset()
-        if b['kind']=='house':self.populate(3)
+        if b['kind']=='house' and len(self.people)<MAX_PEOPLE:self.populate(min(3,MAX_PEOPLE-len(self.people)))
         self.log(f'Opened new {b["kind"]} at ({b["x"]}, {b["y"]}).')
     def advance(self,now):
         if now<=self.last:return
@@ -201,8 +205,47 @@ def save(world,path):
     Path(path).parent.mkdir(parents=True,exist_ok=True)
     with closing(sqlite3.connect(path)) as db, db:
         db.execute('CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL)');db.execute('INSERT OR REPLACE INTO state VALUES (1,?)',(json.dumps(world.snapshot()),))
-def load(path,now=None):
-    now=utc_now() if now is None else now;Path(path).parent.mkdir(parents=True,exist_ok=True)
+def _read_state(path):
     with closing(sqlite3.connect(path)) as db, db:
-        db.execute('CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL)');row=db.execute('SELECT payload FROM state WHERE id=1').fetchone()
-    w=World(now) if not row else World.restore(json.loads(row[0]));w.advance(now);return w
+        db.execute('CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL)')
+        return db.execute('SELECT payload FROM state WHERE id=1').fetchone()
+
+
+def _recover(path, now):
+    # Quarantine the closed database before allowing a fresh world to be saved.
+    # Use a private new directory each time. Never overwrite a previous backup.
+    if any(Path(str(path) + suffix).exists() for suffix in ('-wal', '-shm', '-journal')):
+        raise RuntimeError('Save has SQLite side files. Close other sessions and back up the save folder before recovery.')
+    folder = Path(tempfile.mkdtemp(prefix='damaged-save-', dir=path.parent))
+    backup = folder / path.name
+    path.rename(backup)  # On failure propagate the error and leave the original in place.
+    world = World(now)
+    world.log(f'Save unreadable. Original moved to {backup}. New city started.')
+    return world
+
+
+def load(path, now=None):
+    now = utc_now() if now is None else now
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        row = _read_state(path)
+    except sqlite3.DatabaseError as error:
+        # Busy, locked, read-only and other operational errors must never reset a city.
+        code = getattr(error, 'sqlite_errorcode', 0) & 0xff
+        if code not in (11, 26):  # SQLITE_CORRUPT, SQLITE_NOTADB
+            raise
+        return _recover(path, now)
+    if row is None:
+        return World(now)
+    try:
+        data = json.loads(row[0])
+        if not isinstance(data, dict):
+            raise ValueError('Invalid city save')
+        if data.get('version', 1) > 4:
+            raise RuntimeError('This save needs a newer version of Wolf City.')
+        world = World.restore(data)
+    except (ValueError, KeyError, TypeError, IndexError):
+        return _recover(path, now)
+    world.advance(now)
+    return world
